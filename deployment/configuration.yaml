@@ -1,0 +1,417 @@
+# Blue-Green Deployment Configuration
+# Deploy in order from top to bottom, destroy in order from bottom to top
+# Hooks run depending on the value of their run_on variable, which can be set to deploy, destroy, or both
+# Be cautous that if you deploy an individual component, ensure to also update any components it might depend on, by checking the depends_on variable
+
+# Active deployments - comment/uncomment as needed
+deployments:
+  # - dev_shared                # Shared resources (Cognito, layers)
+  # - dev_blue_backend          # Blue backend deployment
+  # - dev_blue_frontend         # Blue frontend deployment
+  - dev_green_backend         # Green backend deployment
+  - dev_green_frontend        # Green frontend deployment
+  # - dev_traffic_routing       # Traffic routing setup
+
+# Pipeline definitions
+pipelines:
+  dev_shared:
+    - dev.shared.backend.cognito              # Deploy cognito user pool
+    - dev.hooks.create-user                   # Create admin user for live tests to use
+    - dev.hooks.build-postgresql-layer        # Build lambda layer with docker
+    - dev.shared.backend.postgresql-layer     # Deploy lambda layer
+  
+  dev_blue_backend:
+    - hooks.test-component                    # Run backend component tests
+    - dev.blue.backend.lambda                 # Deploy lambdas to blue slot
+    - dev.blue.backend.apigateway             # Deploy api gateway to blue slot
+    - dev.blue.hooks.test-live                # Run live dependency tests against blue
+  
+  dev_blue_frontend:
+    - dev.blue.frontend.s3                    # Deploy S3 bucket for blue
+    - dev.blue.hooks.empty-s3-bucket          # Empty S3 bucket before deletion (runs on destroy)
+    - dev.blue.hooks.update-frontend-env      # Update frontend .env with blue API/Cognito info
+    - dev.hooks.build-frontend                # Build frontend package
+    - dev.blue.hooks.upload-frontend-s3       # Upload built files to blue S3
+    - dev.blue.frontend.cloudfront            # Deploy cloudfront for blue
+    - dev.blue.hooks.invalidate-cloudfront    # Invalidate blue CloudFront cache
+
+  dev_green_backend:
+    - hooks.test-component                    # Run backend component tests
+    - dev.green.backend.lambda                # Deploy lambdas to green slot
+    - dev.green.backend.apigateway            # Deploy api gateway to green slot
+    - dev.green.hooks.test-live               # Run live dependency tests against green
+  
+  dev_green_frontend:
+    - dev.green.frontend.s3                   # Deploy S3 bucket for green
+    - dev.green.hooks.empty-s3-bucket         # Empty S3 bucket before deletion (runs on destroy)
+    - dev.green.hooks.update-frontend-env     # Update frontend .env with green API/Cognito info
+    - dev.hooks.build-frontend                # Build frontend package
+    - dev.green.hooks.upload-frontend-s3      # Upload built files to green S3
+    - dev.green.frontend.cloudfront           # Deploy cloudfront for green
+    - dev.green.hooks.invalidate-cloudfront   # Invalidate green CloudFront cache
+
+  dev_traffic_routing:
+    - dev.shared.backend.api-traffic-routing          # Deploy API traffic routing
+    - dev.shared.frontend.cloudfront-traffic-routing  # Deploy CloudFront traffic routing
+
+
+# Global hooks that are not environment-specific
+hooks:
+  test-component:
+    script: deployment/hooks/testing/test-component.sh
+    run_on: deploy
+    parameters:
+      test_path: backend/tests
+      verbose: true
+      tags: ""  # Empty for all tests
+
+# Environment configurations
+environments:
+  dev:
+    # ============================================
+    # SHARED RESOURCES 
+    # ============================================
+    shared:
+      backend:
+        cognito:
+          stack_name: dev-yertle-backend-cognito
+          template_file: infrastructure/backend/cognito.yml
+          region: us-east-1
+          parameters:
+            StackName: dev-yertle-backend-cognito
+            Environment: dev
+
+        postgresql-layer:
+          stack_name: dev-yertle-backend-postgresql-db-layer
+          template_file: infrastructure/backend/postgresql-db-layer.yml
+          region: us-east-1
+          build_required: true
+          parameters:
+            StackName: dev-yertle-backend-postgresql-db-layer
+            Environment: dev
+
+        api-traffic-routing:
+          stack_name: dev-yertle-backend-api-traffic-routing
+          template_file: infrastructure/backend/api-traffic-routing.yml
+          region: us-east-1
+          depends_on:
+            - dev.blue.backend.apigateway
+          parameters:
+            Environment: dev
+            HostedZoneId: Z02998712CZOZNK22JM1F
+            Domain: albertcmiller.com
+            ApiBlueWeight: 100    # Currently 100% to blue
+            ApiGreenWeight: 0     # 0% to green (inactive)
+          dynamic_params:
+            BlueApiEndpoint:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-apigateway-blue --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`ApiEndpoint`].OutputValue' --output text | sed 's|https://||'"
+              depends_on: dev.blue.backend.apigateway
+            GreenApiEndpoint:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-apigateway-green --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`ApiEndpoint`].OutputValue' --output text 2>/dev/null | sed 's|https://||' || echo 'placeholder.execute-api.us-east-1.amazonaws.com'"
+              depends_on: dev.green.backend.apigateway
+
+      frontend:
+        cloudfront-traffic-routing:
+          stack_name: dev-flow-frontend-cloudfront-traffic-routing
+          template_file: infrastructure/frontend/cloudfront-traffic-routing.yml
+          region: us-east-1
+          depends_on:
+            - dev.blue.frontend.cloudfront
+          parameters:
+            Environment: dev
+            HostedZoneId: Z02998712CZOZNK22JM1F
+            Domain: albertcmiller.com
+            CloudFrontBlueWeight: 100    # Currently 100% to blue
+            CloudFrontGreenWeight: 0     # 0% to green (inactive)
+          dynamic_params:
+            BlueCloudFrontEndpoint:
+              command: "aws cloudformation describe-stacks --stack-name dev-flow-frontend-cloudfront-blue --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`DistributionDomainName`].OutputValue' --output text"
+              depends_on: dev.blue.frontend.cloudfront
+            GreenCloudFrontEndpoint:
+              command: "aws cloudformation describe-stacks --stack-name dev-flow-frontend-cloudfront-green --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`DistributionDomainName`].OutputValue' --output text 2>/dev/null || echo 'placeholder.cloudfront.net'"
+              depends_on: dev.green.frontend.cloudfront
+
+    # ============================================
+    # BLUE SLOT RESOURCES
+    # ============================================
+    blue:
+      backend:
+        lambda:
+          stack_name: dev-yertle-backend-lambda-blue
+          template_file: infrastructure/backend/lambda-supabase.yml
+          region: us-east-1
+          build_required: true
+          depends_on: dev.shared.backend.postgresql-layer
+          parameters:
+            StackName: dev-yertle-backend-lambda-blue
+            Environment: dev
+            DatabaseType: supabase_postgresql
+            DatabaseHost: aws-0-us-east-1.pooler.supabase.com
+            DatabasePort: "6543"
+            DatabaseName: postgres
+            DatabaseUsername: postgres.vpxiphbfluzqfnzfbhgq
+            DatabasePassword: YertleTheTurtle
+            DatabaseSSLMode: require
+          dynamic_params:
+            DatabaseLayerArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-postgresql-db-layer --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`PostgreSQLDatabaseLayerArn`].OutputValue' --output text"
+              depends_on: dev.shared.backend.postgresql-layer
+
+        apigateway:
+          stack_name: dev-yertle-backend-apigateway-blue
+          template_file: infrastructure/backend/apigateway.yml
+          region: us-east-1
+          depends_on: 
+            - dev.shared.backend.cognito
+            - dev.blue.backend.lambda
+          parameters:
+            StackName: dev-yertle-backend-apigateway-blue
+            Environment: dev
+            DeploymentTimestamp: default
+          dynamic_params:
+            CognitoUserPoolArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-cognito --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`UserPoolArn`].OutputValue' --output text"
+              depends_on: dev.shared.backend.cognito
+            NodesFunctionArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-lambda-blue --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`NodesFunctionArn`].OutputValue' --output text"
+              depends_on: dev.blue.backend.lambda
+            GraphNodesFunctionArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-lambda-blue --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`GraphNodesFunctionArn`].OutputValue' --output text"
+              depends_on: dev.blue.backend.lambda
+            GraphConnectionsFunctionArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-lambda-blue --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`GraphConnectionsFunctionArn`].OutputValue' --output text"
+              depends_on: dev.blue.backend.lambda
+            GraphCompleteFunctionArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-lambda-blue --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`GraphCompleteFunctionArn`].OutputValue' --output text"
+              depends_on: dev.blue.backend.lambda
+            NodeDirectoriesFunctionArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-lambda-blue --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`NodeDirectoriesFunctionArn`].OutputValue' --output text"
+              depends_on: dev.blue.backend.lambda
+
+      frontend:
+        s3:
+          stack_name: dev-flow-frontend-s3-blue
+          template_file: infrastructure/frontend/s3.yml
+          region: us-east-1
+          parameters:
+            StackName: dev-flow-frontend-s3-blue
+            Environment: dev
+
+        cloudfront:
+          stack_name: dev-flow-frontend-cloudfront-blue
+          template_file: infrastructure/frontend/cloudfront.yml
+          region: us-east-1
+          depends_on: dev.blue.frontend.s3
+          parameters:
+            Environment: dev
+            S3ModuleStackName: dev-flow-frontend-s3-blue
+            # DomainAlias: albertcmiller.com  # Removed to avoid CNAME conflict in blue-green deployment
+            AcmCertificateArn: arn:aws:acm:us-east-1:719501685385:certificate/a08108a5-806c-4863-b94d-d55279d72d5c
+
+      # BLUE SLOT HOOKS
+      hooks:
+        empty-s3-bucket:
+          script: deployment/hooks/frontend/empty-s3-bucket.sh
+          run_on: destroy
+          parameters:
+            s3_stack: dev-flow-frontend-s3-blue
+            region: us-east-1
+        
+        # Eventually, this will become a shared hook, as we can use the CNAME record for API calls
+        update-frontend-env:
+          script: deployment/hooks/frontend/update-frontend-env.sh
+          run_on: deploy
+          parameters:
+            environment: dev
+            frontend_path: frontend
+            cognito_stack: dev-yertle-backend-cognito       
+            api_stack: dev-yertle-backend-apigateway-blue   
+            region: us-east-1
+        
+        upload-frontend-s3:
+          script: deployment/hooks/frontend/upload-frontend-s3.sh
+          run_on: deploy
+          parameters:
+            frontend_path: frontend
+            s3_stack: dev-flow-frontend-s3-blue              # Blue slot
+            region: us-east-1
+        
+        invalidate-cloudfront:
+          script: deployment/hooks/frontend/invalidate-cloudfront.sh
+          run_on: deploy
+          parameters:
+            environment: dev
+            cf_stack: dev-flow-frontend-cloudfront-blue                 # Blue slot
+            region: us-east-1
+            wait_for_completion: false
+        
+        test-live:
+          script: deployment/hooks/testing/test-live.sh
+          run_on: deploy
+          parameters:
+            environment: dev
+            test_path: backend/tests
+            verbose: true
+            admin_email: "admin@example.com"
+            admin_password: "Test123!"
+            cognito_stack: dev-yertle-backend-cognito      
+            apigateway_stack: dev-yertle-backend-apigateway-blue
+            region: us-east-1
+
+    # ============================================
+    # GREEN SLOT RESOURCES
+    # ============================================
+    green:
+      backend:
+        lambda:
+          stack_name: dev-yertle-backend-lambda-green
+          template_file: infrastructure/backend/lambda-supabase.yml
+          region: us-east-1
+          build_required: true
+          depends_on: dev.shared.backend.postgresql-layer
+          parameters:
+            StackName: dev-yertle-backend-lambda-green
+            Environment: dev
+            DatabaseType: supabase_postgresql
+            DatabaseHost: aws-0-us-east-1.pooler.supabase.com
+            DatabasePort: "6543"
+            DatabaseName: postgres
+            DatabaseUsername: postgres.vpxiphbfluzqfnzfbhgq
+            DatabasePassword: YertleTheTurtle
+            DatabaseSSLMode: require
+          dynamic_params:
+            DatabaseLayerArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-postgresql-db-layer --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`PostgreSQLDatabaseLayerArn`].OutputValue' --output text"
+              depends_on: dev.shared.backend.postgresql-layer
+
+        apigateway:
+          stack_name: dev-yertle-backend-apigateway-green
+          template_file: infrastructure/backend/apigateway.yml
+          region: us-east-1
+          depends_on: 
+            - dev.shared.backend.cognito
+            - dev.green.backend.lambda
+          parameters:
+            StackName: dev-yertle-backend-apigateway-green
+            Environment: dev
+            DeploymentTimestamp: default
+          dynamic_params:
+            CognitoUserPoolArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-cognito --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`UserPoolArn`].OutputValue' --output text"
+              depends_on: dev.shared.backend.cognito
+            NodesFunctionArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-lambda-green --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`NodesFunctionArn`].OutputValue' --output text"
+              depends_on: dev.green.backend.lambda
+            GraphNodesFunctionArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-lambda-green --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`GraphNodesFunctionArn`].OutputValue' --output text"
+              depends_on: dev.green.backend.lambda
+            GraphConnectionsFunctionArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-lambda-green --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`GraphConnectionsFunctionArn`].OutputValue' --output text"
+              depends_on: dev.green.backend.lambda
+            GraphCompleteFunctionArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-lambda-green --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`GraphCompleteFunctionArn`].OutputValue' --output text"
+              depends_on: dev.green.backend.lambda
+            NodeDirectoriesFunctionArn:
+              command: "aws cloudformation describe-stacks --stack-name dev-yertle-backend-lambda-green --region us-east-1 --query 'Stacks[0].Outputs[?OutputKey==`NodeDirectoriesFunctionArn`].OutputValue' --output text"
+              depends_on: dev.green.backend.lambda
+
+      frontend:
+        s3:
+          stack_name: dev-flow-frontend-s3-green
+          template_file: infrastructure/frontend/s3.yml
+          region: us-east-1
+          parameters:
+            StackName: dev-flow-frontend-s3-green
+            Environment: dev
+
+        cloudfront:
+          stack_name: dev-flow-frontend-cloudfront-green
+          template_file: infrastructure/frontend/cloudfront.yml
+          region: us-east-1
+          depends_on: dev.green.frontend.s3
+          parameters:
+            Environment: dev
+            S3ModuleStackName: dev-flow-frontend-s3-green
+            # DomainAlias: albertcmiller.com  # Removed to avoid CNAME conflict in blue-green deployment
+            AcmCertificateArn: arn:aws:acm:us-east-1:719501685385:certificate/a08108a5-806c-4863-b94d-d55279d72d5c
+
+      # GREEN SLOT HOOKS
+      hooks:
+        empty-s3-bucket:
+          script: deployment/hooks/frontend/empty-s3-bucket.sh
+          run_on: destroy
+          parameters:
+            s3_stack: dev-flow-frontend-s3-green
+            region: us-east-1
+        
+        # Eventually, this will become a shared hook, as we can use the CNAME record for API calls
+        update-frontend-env:
+          script: deployment/hooks/frontend/update-frontend-env.sh
+          run_on: deploy
+          parameters:
+            environment: dev
+            frontend_path: frontend
+            cognito_stack: dev-yertle-backend-cognito       
+            api_stack: dev-yertle-backend-apigateway-green  
+            region: us-east-1
+        
+        upload-frontend-s3:
+          script: deployment/hooks/frontend/upload-frontend-s3.sh
+          run_on: deploy
+          parameters:
+            frontend_path: frontend
+            s3_stack: dev-flow-frontend-s3-green
+            region: us-east-1
+        
+        invalidate-cloudfront:
+          script: deployment/hooks/frontend/invalidate-cloudfront.sh
+          run_on: deploy
+          parameters:
+            environment: dev
+            cf_stack: dev-flow-frontend-cloudfront-green                # Green slot
+            region: us-east-1
+            wait_for_completion: false
+        
+        test-live:
+          script: deployment/hooks/testing/test-live.sh
+          run_on: deploy
+          parameters:
+            environment: dev
+            test_path: backend/tests
+            verbose: true
+            admin_email: "admin@example.com"
+            admin_password: "Test123!"
+            cognito_stack: dev-yertle-backend-cognito
+            apigateway_stack: dev-yertle-backend-apigateway-green
+            region: us-east-1
+
+    # ============================================
+    # SHARED HOOKS 
+    # ============================================
+    hooks:
+      build-postgresql-layer:
+        script: deployment/hooks/backend/build-postgresql-layer.sh
+        run_on: deploy
+        parameters:
+          environment: dev
+          layer_path: backend/layers/postgresql-db
+          python_version: "3.9"
+      
+      build-frontend:
+        script: deployment/hooks/frontend/build-frontend.sh
+        run_on: deploy
+        parameters:
+          environment: dev
+          frontend_path: frontend
+          build_command: build:dev
+      
+      create-user:
+        script: deployment/hooks/backend/create-user.sh
+        run_on: deploy
+        # must be single quotes, 
+        # backend/tests/features/environment.py is hardcoded to match these username and password 
+        parameters:
+          user_email: 'admin@example.com'
+          user_password: 'Test123!' 
+          cognito_stack: dev-yertle-backend-cognito
+          region: us-east-1
