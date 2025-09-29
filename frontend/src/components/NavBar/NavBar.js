@@ -9,7 +9,7 @@ function NavBar() {
     <nav className="navbar">
       <div className="navbar-container">
         <Link to="/" className="navbar-logo">
-          Todo App
+          FP&A
         </Link>
         <ul className="navbar-menu">
           <li className="navbar-item">
@@ -22,10 +22,34 @@ function NavBar() {
           </li>
           <li className="navbar-item">
             <Link 
-              to="/todos" 
-              className={`navbar-link ${location.pathname === '/todos' ? 'active' : ''}`}
+              to="/data" 
+              className={`navbar-link ${location.pathname === '/data' ? 'active' : ''}`}
             >
-              Todos
+              Data
+            </Link>
+          </li>
+          <li className="navbar-item">
+            <Link 
+              to="/monthly-data" 
+              className={`navbar-link ${location.pathname === '/monthly-data' ? 'active' : ''}`}
+            >
+              Monthly Data
+            </Link>
+          </li>
+          <li className="navbar-item">
+            <Link 
+              to="/income-statement" 
+              className={`navbar-link ${location.pathname === '/income-statement' ? 'active' : ''}`}
+            >
+              Income Statement
+            </Link>
+          </li>
+          <li className="navbar-item">
+            <Link 
+              to="/category-summary" 
+              className={`navbar-link ${location.pathname === '/category-summary' ? 'active' : ''}`}
+            >
+              Category Summary
             </Link>
           </li>
         </ul>

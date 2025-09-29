@@ -7,33 +7,17 @@ help: ## Show this help message
 docker-up: ## Start all Docker services
 	docker-compose up -d
 
-docker-down: ## Stop all Docker services
-	docker-compose down
+docker-down: ## Stop all Docker services and remove volumes
+	docker-compose down -v
 
 
-# view-all-tables: ## Query each of our tables to see their content and schema
-# 	echo 'These are the tables we are running in docker: '
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "\dt"   
-# 	echo "\n\n"
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "SELECT * FROM nodes;"
-# 	echo "\n\n"
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "SELECT * FROM node_tags;"
-# 	echo "\n\n"
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "SELECT * FROM node_docs;"
-# 	echo "\n\n"
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "SELECT * FROM node_directories;"
-# 	echo "\n\n"
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "SELECT * FROM node_children_visual_properties;"
-# 	echo "\n\n"
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "SELECT * FROM node_children_connections;"
-# 	echo "\n\n"
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "SELECT * FROM commits;"
-# 	echo "\n\n"
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "SELECT * FROM commit_parents;"
-# 	echo "\n\n"
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "SELECT * FROM commit_elements;"
-# 	echo "\n\n"
-# 	docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "SELECT * FROM branches;"
+# ddocker exec todo-postgres psql -U todouser -d tododb -c "SELECT * FROM fpa_records;"
+# docker exec flow-postgres-1 psql -U flow_user -d flow_local -c "\dt"   
+
+view-all-tables: ## Query each of our tables to see their content and schema
+	echo 'These are the tables we are running in docker: '
+	echo "\n\n"
+	docker exec todo-postgres psql -U todouser -d tododb -c "SELECT * FROM fpa_records;"
 
 # ### Tests 
 # test-component: ## Run backend component tests

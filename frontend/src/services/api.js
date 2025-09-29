@@ -37,35 +37,57 @@ api.interceptors.response.use(
   }
 );
 
-// Todo API endpoints
-export const todoApi = {
-  // Get all todos
+
+// FPA API endpoints
+export const fpaApi = {
+  // Get all FPA records
   getAll: async (params = {}) => {
-    const response = await api.get('/todos', { params });
+    const response = await api.get('/fpa', { params });
     return response.data;
   },
 
-  // Get single todo
+  // Get single FPA record
   getById: async (id) => {
-    const response = await api.get(`/todos/${id}`);
+    const response = await api.get(`/fpa/${id}`);
     return response.data;
   },
 
-  // Create todo
-  create: async (data) => {
-    const response = await api.post('/todos', data);
+  // Get FPA statistics
+  getStats: async () => {
+    const response = await api.get('/fpa/stats/summary');
     return response.data;
   },
 
-  // Update todo
-  update: async (id, data) => {
-    const response = await api.put(`/todos/${id}`, data);
+  // Get FPA category summary (Revenue, COGS, OPEX)
+  getCategorySummary: async () => {
+    const response = await api.get('/fpa/stats/category-summary');
+    return response.data;
+  },
+};
+
+// FPA Monthly API endpoints
+export const fpaMonthlyApi = {
+  // Get all FPA monthly records
+  getAll: async (params = {}) => {
+    const response = await api.get('/fpa-monthly', { params });
     return response.data;
   },
 
-  // Delete todo
-  delete: async (id) => {
-    const response = await api.delete(`/todos/${id}`);
+  // Get single FPA monthly record
+  getById: async (id) => {
+    const response = await api.get(`/fpa-monthly/${id}`);
+    return response.data;
+  },
+
+  // Get FPA monthly statistics
+  getStats: async () => {
+    const response = await api.get('/fpa-monthly/stats/summary');
+    return response.data;
+  },
+
+  // Get FPA monthly data in pivot table format
+  getPivot: async () => {
+    const response = await api.get('/fpa-monthly/pivot');
     return response.data;
   },
 };

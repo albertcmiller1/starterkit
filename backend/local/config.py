@@ -1,5 +1,7 @@
 from pydantic_settings import BaseSettings
 from typing import Optional
+import json
+import os
 
 
 class Settings(BaseSettings):
@@ -7,12 +9,12 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://todouser:todopass@postgres:5432/tododb"
     
     # API Settings
-    api_title: str = "Todo API"
+    api_title: str = "FPA API"
     api_version: str = "1.0.0"
     api_prefix: str = "/api/v1"
     
     # CORS
-    cors_origins: list[str] = ["http://localhost:3000", "http://frontend:3000"]
+    cors_origins: list[str] = json.loads(os.getenv('CORS_ORIGINS', '["http://localhost:3000", "http://localhost:3001", "http://frontend:80"]'))
     
     # Auth (for future use)
     secret_key: str = "your-secret-key-change-in-production"

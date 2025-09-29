@@ -22,8 +22,8 @@ services:
 
   backend:
     build:
-      context: ./backend
-      dockerfile: local/Dockerfile
+      context: .
+      dockerfile: backend/local/Dockerfile
     container_name: todo-backend
     ports:
       - "8000:8000"
@@ -31,7 +31,7 @@ services:
       DATABASE_URL: postgresql://todouser:todopass@postgres:5432/tododb
       ENVIRONMENT: development
       DEBUG: "true"
-      CORS_ORIGINS: '["http://localhost:3000", "http://frontend:80"]'
+      CORS_ORIGINS: '["http://localhost:3000", "http://frontend:3000"]'
     volumes:
       - ./backend/src:/app/src:ro
       - ./backend/local:/app/local:ro
@@ -42,11 +42,35 @@ services:
       - todo-network
     restart: unless-stopped
 
+  # Development frontend with hot-reload (default)
   frontend:
+    image: node:20-alpine
+    container_name: todo-frontend
+    working_dir: /app
+    command: sh -c "npm install && npm start"
+    ports:
+      - "3000:3000"
+    environment:
+      REACT_APP_API_URL: http://localhost:8000/api/v1
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_USEPOLLING: "true"
+      WDS_SOCKET_PORT: 3000
+      WDS_SOCKET_HOST: localhost
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - todo-network
+    restart: unless-stopped
+
+  # Production frontend build (optional)
+  frontend-prod:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: todo-frontend
+    container_name: todo-frontend-prod
     ports:
       - "3000:80"
     environment:
@@ -56,26 +80,8 @@ services:
     networks:
       - todo-network
     restart: unless-stopped
-
-  # Development frontend with hot-reload (optional)
-  frontend-dev:
-    image: node:20-alpine
-    container_name: todo-frontend-dev
-    working_dir: /app
-    command: npm start
-    ports:
-      - "3001:3000"
-    environment:
-      REACT_APP_API_URL: http://localhost:8000/api/v1
-      WATCHPACK_POLLING: "true"
-      CHOKIDAR_USEPOLLING: "true"
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-    networks:
-      - todo-network
     profiles:
-      - dev
+      - prod
 
 networks:
   todo-network:

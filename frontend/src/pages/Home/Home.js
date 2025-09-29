@@ -6,35 +6,35 @@ function Home() {
   return (
     <div className="home">
       <div className="home-hero">
-        <h1 className="home-title">Welcome to Todo App</h1>
+        <h1 className="home-title">Welcome to FP&A</h1>
         <p className="home-subtitle">
-          Organize your tasks efficiently with our simple and intuitive todo management system
+          Financial Planning & Analysis Dashboard for comprehensive financial data management and reporting
         </p>
-        <Link to="/todos" className="home-cta-button">
-          Get Started
+        <Link to="/data" className="home-cta-button">
+          View Financial Data
         </Link>
       </div>
 
       <div className="home-features">
         <div className="feature-card">
-          <div className="feature-icon">📝</div>
-          <h3>Create Tasks</h3>
-          <p>Quickly add new todos with title, description, and priority levels</p>
+          <div className="feature-icon">📊</div>
+          <h3>Transaction Analysis</h3>
+          <p>View detailed financial transactions with GL codes, departments, and vendor information</p>
         </div>
         <div className="feature-card">
-          <div className="feature-icon">✅</div>
-          <h3>Track Progress</h3>
-          <p>Mark tasks as pending, in progress, or completed</p>
+          <div className="feature-icon">📈</div>
+          <h3>Monthly Aggregations</h3>
+          <p>Analyze monthly financial trends and account performance over time</p>
         </div>
         <div className="feature-card">
-          <div className="feature-icon">🎯</div>
-          <h3>Set Priorities</h3>
-          <p>Organize tasks by priority: low, medium, high, or critical</p>
+          <div className="feature-icon">📋</div>
+          <h3>Financial Reporting</h3>
+          <p>Generate comprehensive reports with summary statistics and insights</p>
         </div>
         <div className="feature-card">
-          <div className="feature-icon">🏷️</div>
-          <h3>Tag & Filter</h3>
-          <p>Add tags to your todos and filter them by status</p>
+          <div className="feature-icon">🔍</div>
+          <h3>Data Filtering</h3>
+          <p>Filter and search financial records by date range, department, or GL account</p>
         </div>
       </div>
     </div>

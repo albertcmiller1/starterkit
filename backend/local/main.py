@@ -3,9 +3,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
 
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from .config import settings
 from .database import engine, Base
-from .routers import todos
+from .routers import fpa, fpa_monthly
+from src.database.models import FPATransactionModel
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -45,7 +50,11 @@ app.add_middleware(
 
 # Include routers
 app.include_router(
-    todos.router,
+    fpa.router,
+    prefix=settings.api_prefix
+)
+app.include_router(
+    fpa_monthly.router,
     prefix=settings.api_prefix
 )
 
@@ -64,7 +73,7 @@ def health_check():
 def root():
     """Root endpoint"""
     return {
-        "message": "Todo API",
+        "message": "FPA API",
         "version": settings.api_version,
         "docs": "/docs"
     }
